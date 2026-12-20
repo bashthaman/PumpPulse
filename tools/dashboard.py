@@ -134,13 +134,22 @@ class SessionLog:
         self.f.flush()
 
 
-def find_peaks(freqs, vel, count=3):
-    """Local maxima above the noise floor, tallest first."""
+def find_peaks(freqs, vel, count=3, min_hz=10.0, min_gap_hz=15.0):
+    """Local maxima above the noise floor, tallest first.
+    Skips anything under 10 Hz (the ISO band starts there; below it, converting to velocity
+    mostly amplifies sensor noise) and keeps labeled peaks at least 15 Hz apart so the
+    labels don't pile on top of each other."""
     floor = max(PEAK_FLOOR_MMS, 4 * float(np.median(vel)))
     idx = [i for i in range(1, len(vel) - 1)
-           if vel[i] > vel[i - 1] and vel[i] >= vel[i + 1] and vel[i] > floor]
+           if freqs[i] >= min_hz and vel[i] > vel[i - 1] and vel[i] >= vel[i + 1] and vel[i] > floor]
     idx.sort(key=lambda i: vel[i], reverse=True)
-    return [(float(freqs[i]), float(vel[i])) for i in idx[:count]]
+    picked = []
+    for i in idx:
+        if all(abs(freqs[i] - freqs[j]) >= min_gap_hz for j in picked):
+            picked.append(i)
+        if len(picked) == count:
+            break
+    return [(float(freqs[i]), float(vel[i])) for i in picked]
 
 
 # ---------------- Dashboard ----------------
