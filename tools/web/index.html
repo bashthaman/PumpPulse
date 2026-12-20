@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PumpPulse</title>
+<style>
+  :root {
+    --page: #0b0b0b; --surface: #191919; --raised: #222222; --border: #2a2a2a;
+    --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --x: #338ced; --y: #e76624; --z: #00a888;
+    --zA: #0aac23; --zB: #fbb315; --zC: #f18a59; --zD: #dc3c3d;
+    --radius: 12px;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 20px 24px 28px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.2px; }
+  .brand p { margin: 2px 0 0; color: var(--ink2); font-size: 13px; }
+  .head-right { display: flex; align-items: center; gap: 10px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+          background: var(--surface); border: 1px solid var(--border); font-size: 13px; color: var(--ink2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink2); }
+  .dot.live { background: var(--zA); box-shadow: 0 0 0 3px rgba(10,172,35,.18); }
+  .dot.wait { background: var(--zB); }
+  .badge-sim { display: none; padding: 6px 12px; border-radius: 999px; background: var(--zB); color: #0b0b0b;
+               font-size: 12px; font-weight: 600; letter-spacing: .3px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .card .sub { color: var(--ink2); font-size: 12px; margin-top: 3px; }
+  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+  .kpi .label { color: var(--ink2); font-size: 12px; text-transform: none; }
+  .kpi .value { font-size: 34px; font-weight: 600; margin-top: 8px; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+  .kpi .value small { font-size: 14px; font-weight: 500; color: var(--ink2); margin-left: 6px; letter-spacing: 0; }
+  .kpi .foot { color: var(--ink2); font-size: 12px; margin-top: 6px; min-height: 16px; }
+
+  .zone-row { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+  .zone-chip { width: 52px; height: 52px; border-radius: 10px; display: grid; place-items: center;
+               font-size: 28px; font-weight: 700; background: var(--raised); color: var(--ink); }
+  .zone-name { font-size: 16px; font-weight: 600; }
+  .zone-note { font-size: 12px; color: var(--ink2); margin-top: 2px; }
+
+  .impact { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .impact .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .impact .k { font-size: 12px; color: var(--ink2); }
+
+  .seg { display: inline-flex; background: var(--raised); border-radius: 8px; padding: 3px; }
+  .seg button { background: none; border: 0; color: var(--ink2); font: inherit; font-size: 12px; padding: 5px 10px;
+                border-radius: 6px; cursor: pointer; }
+  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); }
+
+  .spectrum { height: 300px; position: relative; }
+  .bottom { display: grid; grid-template-columns: 1.9fr 1fr; gap: 14px; margin-top: 14px; }
+  .trend { height: 268px; position: relative; }
+  .side { display: grid; gap: 14px; align-content: start; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink2); }
+  .legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
+                         margin-right: 6px; vertical-align: middle; background: var(--c); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { color: var(--ink2); font-weight: 500; text-align: right; padding: 6px 4px; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: right; padding: 8px 4px; border-top: 1px solid var(--border); }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+  .zp { display: inline-block; min-width: 22px; padding: 2px 6px; border-radius: 6px; font-weight: 700; font-size: 12px; text-align: center; }
+
+  .events { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow: auto; }
+  .events li { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .events li:first-child { border-top: 0; }
+  .events time { color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+  .events .ed { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+  .empty { color: var(--ink2); font-size: 12px; }
+
+  footer { color: var(--ink2); font-size: 12px; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, 1fr); } .bottom { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="9" fill="#1b2a3d"/>
+        <polyline points="5,18 11,18 14,10 18,25 21,14 23,18 29,18" fill="none" stroke="#338ced" stroke-width="2.4"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div>
+        <h1>PumpPulse</h1>
+        <p>Continuous vibration monitoring &middot; Bench motor</p>
+      </div>
+    </div>
+    <div class="head-right">
+      <span class="badge-sim" id="sim">SIMULATED DATA</span>
+      <span class="pill"><span class="dot" id="dot"></span><span id="status">Connecting&hellip;</span></span>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="card kpi">
+      <div class="label">Overall velocity</div>
+      <div class="value"><span id="vel">&ndash;</span><small>mm/s RMS</small></div>
+      <div class="foot" id="velFoot">Worst of X, Y, Z &middot; 10&ndash;1000 Hz</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Condition &middot; ISO 20816-1, Class I</div>
+      <div class="zone-row">
+        <div class="zone-chip" id="zoneChip">&ndash;</div>
+        <div><div class="zone-name" id="zoneName">Waiting for data</div><div class="zone-note" id="zoneNote">&nbsp;</div></div>
+      </div>
+    </div>
+    <div class="card kpi">
+      <div class="label" id="speedLabel">Shaft speed</div>
+      <div class="value"><span id="rpm">&ndash;</span><small>RPM</small></div>
+      <div class="foot" id="rpmFoot">&nbsp;</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Impact indicators &middot; worst axis</div>
+      <div class="impact">
+        <div><div class="v" id="crest">&ndash;</div><div class="k">Crest factor</div></div>
+        <div><div class="v" id="kurt">&ndash;</div><div class="k">Kurtosis</div></div>
+      </div>
+      <div class="foot" id="impactFoot">&nbsp;</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Velocity spectrum</h2><div class="sub">All axes combined &middot; mm/s peak &middot; dashed lines mark 1X&ndash;4X running speed</div></div>
+      <div class="seg" id="range">
+        <button data-max="250">0&ndash;250 Hz</button><button data-max="500" class="on">0&ndash;500 Hz</button><button data-max="1000">0&ndash;1000 Hz</button>
+      </div>
+    </div>
+    <div class="spectrum"><canvas id="spec"></canvas></div>
+  </section>
+
+  <section class="bottom">
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Velocity trend</h2><div class="sub">mm/s RMS per axis against ISO zones &middot; last 120 captures</div></div>
+        <div class="legend"><span style="--c:var(--x)">X</span><span style="--c:var(--y)">Y</span><span style="--c:var(--z)">Z</span></div>
+      </div>
+      <div class="trend"><canvas id="trend"></canvas></div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <div class="card-head"><div><h2>Per axis</h2><div class="sub">Latest capture</div></div></div>
+        <table>
+          <thead><tr><th>Axis</th><th>RMS g</th><th>Peak g</th><th>Crest</th><th>Kurt.</th><th>mm/s</th><th>Zone</th></tr></thead>
+          <tbody id="axes"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Events</h2><div class="sub">A zone change is confirmed after 3 captures in a row</div></div></div>
+        <ul class="events" id="events"><li class="empty">No events yet.</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <footer id="foot"><span>Waiting for the first capture&hellip;</span></footer>
+</div>
+
+<script src="/chart.umd.min.js"></script>
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = { ink: css('--ink'), ink2: css('--ink2'), grid: css('--grid'), axis: css('--axis'),
+            x: css('--x'), y: css('--y'), z: css('--z'), surface: css('--surface') };
+const ZONES = {
+  A: { c: css('--zA'), t: '#ffffff', name: 'Good', note: 'Newly commissioned level', hi: 0.71 },
+  B: { c: css('--zB'), t: '#0b0b0b', name: 'Acceptable', note: 'Fine for long-term running', hi: 1.8 },
+  C: { c: css('--zC'), t: '#ffffff', name: 'Unsatisfactory', note: 'Restricted operation: plan repair', hi: 4.5 },
+  D: { c: css('--zD'), t: '#ffffff', name: 'Unacceptable', note: 'Vibration may cause damage', hi: Infinity },
+};
+const HIST = 120;
+let fmax = 500, last = null, lastT = 0;
+const hist = { n: [], x: [], y: [], z: [] };
+const fmt = (v, d) => (v == null || isNaN(v)) ? '\u2013' : Number(v).toFixed(d);
+const fmtInt = v => Math.round(v).toLocaleString();
+
+Chart.defaults.color = C.ink2;
+Chart.defaults.font.family = css('font-family') || 'system-ui';
+Chart.defaults.font.size = 11;
+Chart.defaults.animation = false;
+Chart.defaults.plugins.legend.display = false;
+const tooltipStyle = { backgroundColor: '#262626', borderColor: '#3a3a3a', borderWidth: 1, titleColor: C.ink,
+  bodyColor: C.ink, padding: 10, cornerRadius: 8, displayColors: false };
+
+// Vertical guide line under the cursor
+const crosshair = {
+  id: 'crosshair',
+  afterDatasetsDraw(chart) {
+    const a = chart.tooltip && chart.tooltip.getActiveElements();
+    if (!a || !a.length) return;
+    const x = a[0].element.x, { top, bottom } = chart.chartArea, ctx = chart.ctx;
+    ctx.save(); ctx.strokeStyle = '#5a5a5a'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+  }
+};
+
+// 1X-4X markers and peak labels on the spectrum
+const spectrumMarks = {
+  id: 'marks',
+  afterDatasetsDraw(chart) {
+    if (!last) return;
+    const ctx = chart.ctx, xs = chart.scales.x, ys = chart.scales.y, { top, bottom, left, right } = chart.chartArea;
+    ctx.save();
+    if (last.rpm > 0) {
+      const f1 = last.rpm / 60;
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = '#6b6b6b'; ctx.fillStyle = C.ink2; ctx.font = '600 11px ' + Chart.defaults.font.family;
+      for (let h = 1; h <= 4; h++) {
+        const px = xs.getPixelForValue(h * f1);
+        if (px < left || px > right) continue;
+        ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bottom); ctx.stroke();
+        ctx.fillText(h + 'X', px + 4, top + 12);
+      }
+      ctx.setLineDash([]);
+    }
+    ctx.font = '12px ' + Chart.defaults.font.family;
+    for (const [f, v] of (last.peaks || [])) {
+      const px = xs.getPixelForValue(f), py = ys.getPixelForValue(v);
+      if (px < left || px > right) continue;
+      ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = C.surface; ctx.lineWidth = 2; ctx.stroke();
+      const label = `${f.toFixed(1)} Hz \u00b7 ${v.toFixed(2)} mm/s`;
+      const w = ctx.measureText(label).width;
+      const lx = Math.min(px + 8, right - w - 4), ly = Math.max(py - 8, top + 28);
+      ctx.fillStyle = C.ink; ctx.fillText(label, lx, ly);
+    }
+    ctx.restore();
+  }
+};
+
+// ISO zone bands behind the trend lines
+const zoneBands = {
+  id: 'bands',
+  beforeDatasetsDraw(chart) {
+    const ctx = chart.ctx, ys = chart.scales.y, { left, right, top, bottom } = chart.chartArea;
+    let lo = 0;
+    ctx.save();
+    for (const [k, z] of Object.entries(ZONES)) {
+      const hi = Math.min(z.hi, ys.max);
+      if (lo >= ys.max) break;
+      const y1 = ys.getPixelForValue(hi), y0 = ys.getPixelForValue(lo);
+      ctx.globalAlpha = 0.09; ctx.fillStyle = z.c; ctx.fillRect(left, y1, right - left, y0 - y1);
+      ctx.globalAlpha = 1; ctx.fillStyle = C.ink2; ctx.font = '600 11px ' + Chart.defaults.font.family;
+      ctx.fillText(k, right + 8, Math.max((y0 + y1) / 2 + 4, top + 12));
+      lo = z.hi;
+    }
+    ctx.restore();
+  }
+};
+
+const spec = new Chart(document.getElementById('spec'), {
+  type: 'line',
+  data: { datasets: [{ data: [], borderColor: C.x, borderWidth: 1.6, pointRadius: 0, pointHoverRadius: 4,
+    pointHoverBackgroundColor: C.x, pointHoverBorderColor: C.surface, pointHoverBorderWidth: 2,
+    fill: 'origin', backgroundColor: 'rgba(51,140,237,0.16)', tension: 0 }] },
+  options: {
+    responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+    interaction: { mode: 'nearest', axis: 'x', intersect: false },
+    scales: {
+      x: { type: 'linear', min: 0, max: fmax, grid: { display: false }, border: { color: C.axis },
+           title: { display: true, text: 'Frequency (Hz)' } },
+      y: { beginAtZero: true, grid: { color: C.grid }, border: { display: false },
+           title: { display: true, text: 'Velocity (mm/s, peak)' } },
+    },
+    plugins: { tooltip: { ...tooltipStyle, callbacks: {
+      title: i => `${i[0].parsed.x.toFixed(1)} Hz`,
+      label: i => [`${i.parsed.y.toFixed(2)} mm/s`, `${fmtInt(i.parsed.x * 60)} RPM if this is 1X`] } } },
+  },
+  plugins: [crosshair, spectrumMarks],
+});
+
+const trend = new Chart(document.getElementById('trend'), {
+  type: 'line',
+  data: { labels: [], datasets: ['x', 'y', 'z'].map(a => ({ label: a.toUpperCase(), data: [], borderColor: C[a],
+    borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: C[a],
+    pointHoverBorderColor: C.surface, pointHoverBorderWidth: 2, tension: 0.25 })) },
+  options: {
+    responsive: true, maintainAspectRatio: false, layout: { padding: { right: 18 } },
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: { grid: { display: false }, border: { color: C.axis }, ticks: { maxTicksLimit: 8 },
+           title: { display: true, text: 'Capture #' } },
+      y: { beginAtZero: true, grid: { color: C.grid }, border: { display: false },
+           title: { display: true, text: 'mm/s RMS' } },
+    },
+    plugins: { tooltip: { ...tooltipStyle, displayColors: true, boxWidth: 8, boxHeight: 8, callbacks: {
+      title: i => `Capture #${i[0].label}`,
+      label: i => ` ${i.dataset.label}: ${i.parsed.y.toFixed(2)} mm/s` } } },
+  },
+  plugins: [crosshair, zoneBands],
+});
+
+document.querySelectorAll('#range button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#range button').forEach(o => o.classList.toggle('on', o === b));
+  fmax = +b.dataset.max; spec.options.scales.x.max = fmax;
+  if (last) render(last); else spec.update('none');
+});
+
+const zonePill = z => `<span class="zp" style="background:${ZONES[z].c};color:${ZONES[z].t}">${z}</span>`;
+const zoneOf = v => v < 0.71 ? 'A' : v < 1.8 ? 'B' : v < 4.5 ? 'C' : 'D';
+
+function render(r) {
+  last = r;
+  const w = r[r.worst], v = w[4];
+  document.getElementById('sim').style.display = r.demo ? 'inline-block' : 'none';
+
+  // KPIs
+  document.getElementById('vel').textContent = fmt(v, 2);
+  document.getElementById('velFoot').textContent = `Worst axis ${r.worst.toUpperCase()} \u00b7 10\u20131000 Hz`;
+  const cz = r.confirmed, Z = ZONES[cz], chip = document.getElementById('zoneChip');
+  chip.textContent = cz; chip.style.background = Z.c; chip.style.color = Z.t;
+  document.getElementById('zoneName').textContent = `Zone ${cz} \u00b7 ${Z.name}`;
+  document.getElementById('zoneNote').textContent = r.zone !== cz
+    ? `Now reading zone ${r.zone}, not confirmed yet` : Z.note;
+
+  if (r.rpm > 0) {
+    document.getElementById('speedLabel').textContent = 'Shaft speed \u00b7 tachometer';
+    document.getElementById('rpm').textContent = fmtInt(r.rpm);
+    document.getElementById('rpmFoot').textContent = `${(r.rpm / 60).toFixed(1)} Hz running speed (1X)`;
+  } else if (r.peaks && r.peaks.length) {
+    const f = r.peaks[0][0];
+    document.getElementById('speedLabel').textContent = 'Dominant frequency \u00b7 no tachometer';
+    document.getElementById('rpm').textContent = '\u2248 ' + fmtInt(f * 60);
+    document.getElementById('rpmFoot').textContent = `${f.toFixed(1)} Hz strongest peak, if it is 1X`;
+  } else {
+    document.getElementById('speedLabel').textContent = 'Shaft speed';
+    document.getElementById('rpm').textContent = '\u2013';
+    document.getElementById('rpmFoot').textContent = 'No tachometer signal, no clear peak';
+  }
+  document.getElementById('crest').textContent = fmt(w[2], 2);
+  document.getElementById('kurt').textContent = fmt(w[3], 2);
+  const impacts = w[3] >= 4 || w[2] >= 5;
+  document.getElementById('impactFoot').textContent = impacts
+    ? '\u26a0 Spiky signal: impacts or looseness' : '\u2713 Smooth signal: no impacts';
+
+  // Spectrum
+  const pts = r.vel.map((y, i) => ({ x: (r.k0 + i) * r.df, y }));
+  spec.data.datasets[0].data = pts;
+  const vis = pts.filter(p => p.x <= fmax && p.x >= 10).map(p => p.y);
+  spec.options.scales.y.max = Math.max(0.5, Math.ceil((Math.max(...vis, 0) * 1.25) * 2) / 2);
+  spec.update('none');
+
+  // Trend
+  if (hist.n[hist.n.length - 1] !== r.n) {
+    hist.n.push(r.n); ['x', 'y', 'z'].forEach(a => hist[a].push(r[a][4]));
+    if (hist.n.length > HIST) { hist.n.shift(); ['x', 'y', 'z'].forEach(a => hist[a].shift()); }
+  }
+  trend.data.labels = hist.n.slice();
+  ['x', 'y', 'z'].forEach((a, i) => trend.data.datasets[i].data = hist[a].slice());
+  const tmax = Math.max(2.2, ...hist.x, ...hist.y, ...hist.z) * 1.15;
+  trend.options.scales.y.max = Math.ceil(tmax * 2) / 2;
+  trend.update('none');
+
+  // Per-axis table
+  document.getElementById('axes').innerHTML = ['x', 'y', 'z'].map(a => {
+    const d = r[a];
+    return `<tr><td><span class="sw" style="background:${C[a]}"></span>${a.toUpperCase()}</td>
+      <td>${fmt(d[0], 3)}</td><td>${fmt(d[1], 3)}</td><td>${fmt(d[2], 2)}</td><td>${fmt(d[3], 2)}</td>
+      <td>${fmt(d[4], 2)}</td><td>${zonePill(zoneOf(d[4]))}</td></tr>`;
+  }).join('');
+
+  // Events
+  const ev = r.events || [];
+  document.getElementById('events').innerHTML = ev.length ? ev.map(e => {
+    const col = ZONES[e.kind] ? ZONES[e.kind].c : '#6b6b6b';
+    return `<li><time>${e.t}</time><span class="ed" style="background:${col}"></span><span>${e.msg}</span></li>`;
+  }).join('') : '<li class="empty">No events yet.</li>';
+
+  document.getElementById('foot').innerHTML =
+    `<span>Capture #${r.n}</span><span>${fmtInt(r.fs)} samples/s</span><span>${r.df.toFixed(2)} Hz resolution</span>` +
+    `<span>${r.source}</span><span>Logging to ${r.log}</span>`;
+}
+
+function setStatus() {
+  const dot = document.getElementById('dot'), s = document.getElementById('status');
+  const age = (Date.now() - lastT) / 1000;
+  if (lastT && age < 4) { dot.className = 'dot live'; s.textContent = last && last.demo ? 'Live \u00b7 demo' : 'Live'; }
+  else { dot.className = 'dot wait'; s.textContent = lastT ? `No data for ${Math.round(age)} s` : 'Waiting for the ESP32\u2026'; }
+}
+
+const es = new EventSource('/stream');
+es.onmessage = e => { lastT = Date.now(); render(JSON.parse(e.data)); setStatus(); };
+es.onerror = () => { document.getElementById('dot').className = 'dot'; document.getElementById('status').textContent = 'Dashboard server stopped'; };
+setInterval(setStatus, 1000);
+</script>
+</body>
+</html>

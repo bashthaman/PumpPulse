@@ -1,4 +1,6 @@
 // PumpPulse - Step 2: high-speed capture + FFT + vibration features (ESP32 + ADXL345)
+// v0.3: tachometer uses the median of all pulses per capture; adds a DATA line for the
+//       Python live dashboard (tools/dashboard.py).
 //
 // What it does, over and over:
 //   1. Captures 2048 samples of X, Y, Z at 3200 samples/second (0.64 s of data).
@@ -46,11 +48,44 @@ static float ax[N], ay[N], az[N];          // acceleration in m/s^2
 static float re_[N], im_[N];               // FFT scratch
 static float ampX[N / 2 + 1], ampY[N / 2 + 1], ampZ[N / 2 + 1];
 
-// ---------------- IR tachometer (same as bring-up) ----------------
-volatile uint32_t lastPulseUs = 0, periodUs = 0;
+// ---------------- IR tachometer ----------------
+// Every pulse records the time since the previous one (one pulse = one revolution).
+// Instead of trusting only the last gap (one glitch = a wrong reading), we keep all the gaps
+// from each capture and report the MEDIAN, which ignores occasional chatter.
+const int      MAX_PERIODS   = 128;
+const uint32_t MIN_PERIOD_US = 4000;   // 15,000 RPM. This motor can't spin that fast at 12 V,
+                                       // so a shorter gap is sensor chatter, not a revolution.
+volatile uint32_t lastPulseUs = 0;
+volatile uint32_t tachPeriods[MAX_PERIODS];
+volatile int      tachCount = 0;
+portMUX_TYPE      tachMux = portMUX_INITIALIZER_UNLOCKED;   // stops the interrupt and loop() clashing
+
 void IRAM_ATTR onIRPulse() {
   uint32_t now = micros(), dt = now - lastPulseUs;
-  if (dt > 2000) { periodUs = dt; lastPulseUs = now; }
+  if (dt < MIN_PERIOD_US) return;                // chatter: ignore it and keep the old reference time
+  portENTER_CRITICAL_ISR(&tachMux);
+  lastPulseUs = now;
+  if (dt < 2000000UL && tachCount < MAX_PERIODS) tachPeriods[tachCount++] = dt;
+  portEXIT_CRITICAL_ISR(&tachMux);
+}
+
+// Returns RPM from the median pulse gap since the last call, or 0 if there is no steady signal.
+float readTachRpm(int *nPulses) {
+  static uint32_t buf[MAX_PERIODS];
+  portENTER_CRITICAL(&tachMux);
+  int n = tachCount;
+  for (int i = 0; i < n; i++) buf[i] = tachPeriods[i];
+  tachCount = 0;
+  uint32_t last = lastPulseUs;
+  portEXIT_CRITICAL(&tachMux);
+  *nPulses = n;
+  if (n < 3 || (micros() - last) > 1000000UL) return 0;   // need a few pulses, and a recent one
+  for (int i = 1; i < n; i++) {                            // sort the gaps (insertion sort, n is small)
+    uint32_t v = buf[i]; int j = i - 1;
+    while (j >= 0 && buf[j] > v) { buf[j + 1] = buf[j]; j--; }
+    buf[j + 1] = v;
+  }
+  return 60000000.0f / buf[n / 2];                         // median gap -> RPM
 }
 
 // ---------------- SPI helpers ----------------
@@ -177,10 +212,10 @@ void loop() {
   if (overrun) Serial.println("  WARNING: FIFO overrun, some samples were lost. Treat this capture with caution.");
 
   // Shaft speed from the IR tachometer, if it is connected
-  uint32_t p = periodUs;
-  if (p > 0 && (micros() - lastPulseUs) < 1000000UL) {
-    float rpm = 60000000.0f / p;
-    Serial.printf("  Tachometer: %.0f RPM = %.2f Hz (this is 1X)\n", rpm, rpm / 60.0f);
+  int nPulses;
+  float rpm = readTachRpm(&nPulses);
+  if (rpm > 0) {
+    Serial.printf("  Tachometer: %.0f RPM = %.2f Hz (this is 1X, median of %d pulses)\n", rpm, rpm / 60.0f, nPulses);
   } else {
     Serial.println("  Tachometer: no signal");
   }
@@ -214,5 +249,27 @@ void loop() {
     Serial.printf("    %7.2f Hz  (%6.0f RPM if 1X)   %.3f mm/s   %.4f g\n",
                   f, f * 60.0f, re_[idx[i]], amp[idx[i]] / G);
   }
+
+  // One machine-readable line for the Python dashboard. Humans can ignore it.
+  // Holds each axis's [RMS g, peak g, crest, kurtosis, mm/s RMS] and the velocity spectrum
+  // (mm/s, zero-to-peak) from 5 to 1000 Hz with all three axes combined:
+  //   combined = sqrt(X^2 + Y^2 + Z^2) at each frequency.
+  int k0 = (int)ceilf(5.0f / df), k1 = (int)floorf(1000.0f / df);
+  if (k1 > N / 2 - 1) k1 = N / 2 - 1;
+  Serial.printf("DATA {\"n\":%lu,\"fs\":%.2f,\"df\":%.5f,\"rpm\":%.1f,\"ov\":%d,",
+                (unsigned long)captureCount, fs, df, rpm, overrun ? 1 : 0);
+  const AxisResult* rs[3] = { &rx, &ry, &rz };
+  const char* keys[3] = { "x", "y", "z" };
+  for (int a = 0; a < 3; a++) {
+    const AxisResult* r = rs[a];
+    Serial.printf("\"%s\":[%.5f,%.5f,%.3f,%.3f,%.4f],", keys[a],
+                  r->t.rms / G, r->t.peak / G, r->t.crest, r->t.kurtosis, r->vel);
+  }
+  Serial.printf("\"k0\":%d,\"vel\":[", k0);
+  for (int k = k0; k <= k1; k++) {
+    float a = sqrtf(ampX[k] * ampX[k] + ampY[k] * ampY[k] + ampZ[k] * ampZ[k]);
+    Serial.printf(k < k1 ? "%.4f," : "%.4f", a / (2.0f * (float)M_PI * k * df) * 1000.0f);
+  }
+  Serial.println("]}");
   Serial.println();
 }
