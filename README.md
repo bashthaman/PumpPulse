@@ -6,6 +6,10 @@ Most medium-criticality pumps and motors in refineries are checked only on a per
 
 > **Status: in progress.** Sensor, on-board FFT, and vibration features working on a bench motor. Rotor test rig (v2) being built.
 
+![PumpPulse live dashboard with the bench motor running: 1.29 mm/s RMS, ISO zone B, dominant peak at 94.6 Hz](docs/images/dashboard.jpg)
+
+*Live dashboard with the bench motor running: overall velocity, ISO 20816 zone, running speed from the spectrum, and impact indicators.*
+
 ## What it does
 
 - Samples a 3-axis MEMS accelerometer (ADXL345) over SPI at about 3.2 kHz on an ESP32, using the sensor's FIFO for evenly spaced samples
@@ -43,6 +47,10 @@ The dashboard opens in your browser at `http://localhost:8050`: overall velocity
 | Looseness | Loosened mounting bolt | Many harmonics, rising crest factor and kurtosis |
 
 ## Hardware
+
+<p align="center"><img src="docs/images/setup.jpg" width="380" alt="Prototype: ESP32 and ADXL345 vibration sensor on a breadboard resting on the 775 DC test motor, with the IR tachometer on the right edge"></p>
+<p align="center"><em>Current prototype: ESP32 and ADXL345 on a breadboard resting on the test motor.</em></p>
+
 
 | Part | Role |
 |---|---|
