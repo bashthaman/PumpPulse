@@ -32,7 +32,7 @@ python tools/dashboard.py --port COM7     # live from the ESP32 (close the Ardui
 python tools/dashboard.py --demo          # simulated data, no hardware needed
 ```
 
-Each run is saved to `data/sessions/session_<date>_<time>.csv`.
+The dashboard opens in your browser at `http://localhost:8050`: overall velocity, ISO zone, shaft speed, impact indicators (crest factor, kurtosis), a live velocity spectrum with 1X to 4X markers, per-axis trends against the ISO zones, and an event log. A zone change is only confirmed after 3 captures in a row, so a single bump doesn't raise an alarm. Every capture is saved to `data/sessions/session_<date>_<time>.csv`.
 
 ## Fault signatures it targets
 
@@ -61,7 +61,8 @@ firmware/
   pumppulse_fft/       Step 2: high-rate capture, FFT, features, ISO zones, dashboard data
     pumppulse_dsp.h    Signal processing (tested on a PC against known signals)
 tools/
-  dashboard.py         Live dashboard and CSV logger
+  dashboard.py         Reads the ESP32, logs to CSV, serves the dashboard
+  web/index.html       Dashboard page (Chart.js, bundled so it works offline)
   requirements.txt
 docs/
   wiring.md            Pin-by-pin wiring
