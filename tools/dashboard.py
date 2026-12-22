@@ -60,6 +60,63 @@ def find_peaks(freqs, vel, count=3, min_hz=10.0, min_gap_hz=15.0, floor_mms=0.05
     return [[round(freqs[i], 2), round(vel[i], 3)] for i in picked]
 
 
+def estimate_1x(freqs, vel, min_hz=20.0, max_hz=400.0, floor_mms=0.05):
+    """Guess running speed (1X) without a tachometer.
+
+    Rotating machines show a family of peaks at 1X, 2X, 3X... running speed.
+    The tallest peak is often 2X or 3X, so instead of trusting it, try each
+    clear peak as 1X and score how well its multiples line up with other peaks.
+    Returns {"f": Hz, "orders": [harmonics found]} or None.
+    """
+    if len(freqs) < 8:
+        return None
+    df = freqs[1] - freqs[0]
+    med = sorted(vel)[len(vel) // 2]
+    floor = max(floor_mms, 2.5 * med)  # multiples can be smaller than the peaks we label
+
+    def peak_near(target, tol):
+        """Tallest local maximum above the floor within target +/- tol: (freq, vel) or None."""
+        lo = max(1, int((target - tol - freqs[0]) / df))
+        hi = min(len(vel) - 2, int((target + tol - freqs[0]) / df) + 1)
+        best = None
+        for i in range(lo, hi + 1):
+            if vel[i] > floor and vel[i] >= vel[i - 1] and vel[i] >= vel[i + 1]:
+                if abs(freqs[i] - target) <= tol and (best is None or vel[i] > vel[best]):
+                    best = i
+        if best is None:
+            return None
+        # Parabolic interpolation for a sub-bin frequency estimate
+        a, b, c = vel[best - 1], vel[best], vel[best + 1]
+        den = a - 2 * b + c
+        shift = 0.5 * (a - c) / den if den else 0.0
+        return freqs[best] + shift * df, vel[best]
+
+    found = find_peaks(freqs, vel, count=8, min_hz=min_hz, min_gap_hz=3 * df, floor_mms=floor_mms)
+    if not found:
+        return None
+    tallest = max(v for _, v in found)
+    # 1X must be a clear peak in its own right, not a noise bump
+    cands = [f for f, v in found if f <= max_hz and v >= 0.2 * tallest]
+    best = None
+    for f0 in cands:
+        hits = {}
+        for h in range(1, 6):
+            p = peak_near(h * f0, max(2.0 * df, 0.012 * h * f0))
+            if p:
+                hits[h] = p
+        if 1 not in hits or not (2 in hits or 3 in hits):
+            continue  # need the fundamental plus 2X or 3X
+        # Refine 1X from every matched multiple, weighted by peak size
+        wsum = sum(v for _, v in hits.values())
+        f1 = sum((f / h) * v for h, (f, v) in hits.items()) / wsum
+        score = len(hits) + sum(v for _, v in hits.values()) / (max(vel) or 1)
+        if best is None or score > best[0]:
+            best = (score, f1, sorted(hits))
+    if best is None:
+        return None
+    return {"f": round(best[1], 2), "orders": best[2]}
+
+
 # ---------------- Data sources ----------------
 def serial_reader(port, baud, on_record, stop, status):
     import serial  # pyserial
@@ -170,7 +227,8 @@ class Hub:
         if rec.get("ov"):
             self.event("info", "Samples lost in one capture (FIFO overrun)")
         peaks = find_peaks(freqs, rec["vel"])
-        rec.update({"worst": worst, "zone": z, "confirmed": self.confirmed or z, "peaks": peaks,
+        est = None if rec.get("rpm", 0) > 0 else estimate_1x(freqs, rec["vel"])
+        rec.update({"worst": worst, "zone": z, "confirmed": self.confirmed or z, "peaks": peaks, "est1x": est,
                     "events": self.events[:12], "demo": self.demo, "source": self.status["source"],
                     "log": os.path.basename(self.path)})
         row = [datetime.now().isoformat(timespec="seconds"), rec["n"], rec["fs"], rec["rpm"]]
