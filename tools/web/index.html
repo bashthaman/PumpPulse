@@ -210,8 +210,8 @@ const spectrumMarks = {
     if (!last) return;
     const ctx = chart.ctx, xs = chart.scales.x, ys = chart.scales.y, { top, bottom, left, right } = chart.chartArea;
     ctx.save();
-    if (last.rpm > 0) {
-      const f1 = last.rpm / 60;
+    const f1 = last.rpm > 0 ? last.rpm / 60 : (last.est1x ? last.est1x.f : 0);
+    if (f1 > 0) {
       ctx.setLineDash([4, 4]); ctx.strokeStyle = '#6b6b6b'; ctx.fillStyle = C.ink2; ctx.font = '600 11px ' + Chart.defaults.font.family;
       for (let h = 1; h <= 4; h++) {
         const px = xs.getPixelForValue(h * f1);
@@ -325,6 +325,11 @@ function render(r) {
     document.getElementById('speedLabel').textContent = 'Shaft speed \u00b7 tachometer';
     document.getElementById('rpm').textContent = fmtInt(r.rpm);
     document.getElementById('rpmFoot').textContent = `${(r.rpm / 60).toFixed(1)} Hz running speed (1X)`;
+  } else if (r.est1x) {
+    const f = r.est1x.f, ord = r.est1x.orders.map(h => h + 'X').join(', ');
+    document.getElementById('speedLabel').textContent = 'Shaft speed \u00b7 estimated, no tachometer';
+    document.getElementById('rpm').textContent = '\u2248 ' + fmtInt(f * 60);
+    document.getElementById('rpmFoot').textContent = `1X \u2248 ${f.toFixed(1)} Hz from peaks at ${ord}`;
   } else if (r.peaks && r.peaks.length) {
     const f = r.peaks[0][0];
     document.getElementById('speedLabel').textContent = 'Dominant frequency \u00b7 no tachometer';
